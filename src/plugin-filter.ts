@@ -22,16 +22,40 @@ function testRegExp(pattern: RegExp, input: string): boolean {
   return result
 }
 
+// Matches unplugin: ids and globs always use `/`, so filters behave the same on
+// every platform.
+function normalize(id: string): string {
+  return id.replaceAll('\\', '/')
+}
+
+const ABSOLUTE_PATH_REGEX = /^(?:\/|(?:[A-Z]:)?[/\\|])/i
+function isAbsolute(id: string): boolean {
+  return ABSOLUTE_PATH_REGEX.test(id)
+}
+
+// A project path like `Copy (1)` or `[id]` must stay literal when it becomes
+// the base of a glob
+const GLOB_METACHARS_REGEX = /[\\^$*+?.()|[\]{}]/g
+const DOT_SLASH_REGEX = /^\.\//
+
+function getMatcherString(glob: string, cwd: string): string {
+  if (glob.startsWith('**') || isAbsolute(glob)) return normalize(glob)
+
+  const base = normalize(path.resolve(cwd)).replaceAll(
+    GLOB_METACHARS_REGEX,
+    String.raw`\$&`,
+  )
+  return `${base}/${normalize(glob).replace(DOT_SLASH_REGEX, '')}`
+}
+
 function patternToIdFilter(pattern: StringOrRegExp): PluginFilter {
   if (pattern instanceof RegExp) {
-    return (id) => testRegExp(pattern, path.normalize(id))
+    return (id) => testRegExp(pattern, normalize(id))
   }
-  const glob =
-    pattern.startsWith('**') || path.isAbsolute(pattern)
-      ? pattern
-      : path.resolve(process.cwd(), pattern)
-  const matcher = picomatch(path.normalize(glob), { dot: true })
-  return (id) => matcher(path.normalize(id))
+  const matcher = picomatch(getMatcherString(pattern, process.cwd()), {
+    dot: true,
+  })
+  return (id) => matcher(normalize(id))
 }
 
 function patternToCodeFilter(pattern: StringOrRegExp): PluginFilter {
@@ -80,9 +104,9 @@ export function createFilterForTransform(
   idFilter: StringFilter | undefined,
   codeFilter: StringFilter | undefined,
 ): TransformHookFilter | undefined {
-  if (!idFilter && !codeFilter) return
   const idFilterFn = createFilter(idFilter, patternToIdFilter)
   const codeFilterFn = createFilter(codeFilter, patternToCodeFilter)
+  if (!idFilterFn && !codeFilterFn) return
   return (id, code) =>
     (!idFilterFn || idFilterFn(id)) && (!codeFilterFn || codeFilterFn(code))
 }

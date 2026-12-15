@@ -24,7 +24,7 @@ export function demoPlugin(): Plugin {
     },
     resolveId: {
       filter: {
-        id: [/node:/, /^virtual-mod$/, /^prefix_/],
+        id: [/node:/, /^virtual-mod$/, /^\.\/prefix_/],
       },
       handler(source, importer, options) {
         if (source.startsWith('node:')) return
