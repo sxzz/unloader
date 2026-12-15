@@ -1,19 +1,25 @@
-// @ts-check
 import assert from 'node:assert'
 import { createRequire } from 'node:module'
 import { it } from 'node:test'
-import { register } from '../dist/index.mjs'
+import * as pluginutils from '@rolldown/pluginutils'
+import type * as Filter from '../src/filter.ts'
+import type * as Unloader from '../src/index.ts'
 
 const require = createRequire(import.meta.url)
 
-it('register', () => {
-  const unregister = require('../dist/index.mjs').register()
+// These tests run against the built package. `dist` doesn't exist yet when CI
+// type checks, so load it through a variable path and take the types from src.
+function requireDist<T>(file: string): T {
+  return require(`../dist/${file}`)
+}
+const { register } = requireDist<typeof Unloader>('index.mjs')
 
-  // @ts-expect-error
+it('register', () => {
+  const unregister = register()
+
   const { stack } = require('./prefix_trace')
   assert(stack.includes('trace.js:1:22'))
 
-  // @ts-expect-error
   const virtualMod = require('virtual-mod')
   assert(!!virtualMod)
 
@@ -26,9 +32,9 @@ it('unregistered', () => {
 })
 
 function clearRequireCache() {
-  Object.keys(require.cache).forEach(function (key) {
+  for (const key of Object.keys(require.cache)) {
     delete require.cache[key]
-  })
+  }
 }
 
 it('throws on async hook', () => {
@@ -62,4 +68,14 @@ it('resolve inline config', () => {
   assert(flag)
 
   unregister()
+})
+
+it('re-exports filter builders', () => {
+  const filter = requireDist<typeof Filter>('filter.mjs')
+  for (const name of ['and', 'code', 'exclude', 'id', 'include', 'query']) {
+    assert.equal(
+      filter[name as keyof typeof Filter],
+      pluginutils[name as keyof typeof pluginutils],
+    )
+  }
 })
