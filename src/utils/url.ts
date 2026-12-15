@@ -11,7 +11,7 @@ export function pathToUrl(isRequire: boolean, path: string): string {
   if (
     isRequire ||
     path.startsWith('file://') ||
-    path.startsWith('data://') ||
+    path.startsWith('data:') ||
     path.startsWith('node:')
   )
     return path

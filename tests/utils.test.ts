@@ -36,6 +36,8 @@ describe('pathToUrl', () => {
   it('keeps URLs and builtins', () => {
     assert.equal(pathToUrl(false, fileUrl), fileUrl)
     assert.equal(pathToUrl(false, 'node:fs'), 'node:fs')
+    const dataUrl = 'data:text/javascript,export default 1'
+    assert.equal(pathToUrl(false, dataUrl), dataUrl)
   })
 })
 
