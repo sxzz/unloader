@@ -15,110 +15,65 @@ export type StringFilter<Value = StringOrRegExp> =
 export type PluginFilter = (input: string) => boolean
 export type TransformHookFilter = (id: string, code: string) => boolean
 
-interface NormalizedStringFilter {
-  include?: StringOrRegExp[]
-  exclude?: StringOrRegExp[]
-}
-
-function getMatcherString(glob: string, cwd: string) {
-  if (glob.startsWith('**') || path.isAbsolute(glob)) {
-    return path.normalize(glob)
-  }
-
-  const resolved = path.resolve(cwd, glob)
-  return path.normalize(resolved)
+function testRegExp(pattern: RegExp, input: string): boolean {
+  const result = pattern.test(input)
+  // global and sticky regexps are stateful
+  pattern.lastIndex = 0
+  return result
 }
 
 function patternToIdFilter(pattern: StringOrRegExp): PluginFilter {
   if (pattern instanceof RegExp) {
-    return (id: string) => {
-      const normalizedId = path.normalize(id)
-      const result = pattern.test(normalizedId)
-      pattern.lastIndex = 0
-      return result
-    }
+    return (id) => testRegExp(pattern, path.normalize(id))
   }
-  const cwd = process.cwd()
-  const glob = getMatcherString(pattern, cwd)
-  const matcher = picomatch(glob, { dot: true })
-  return (id: string) => {
-    const normalizedId = path.normalize(id)
-    return matcher(normalizedId)
-  }
+  const glob =
+    pattern.startsWith('**') || path.isAbsolute(pattern)
+      ? pattern
+      : path.resolve(process.cwd(), pattern)
+  const matcher = picomatch(path.normalize(glob), { dot: true })
+  return (id) => matcher(path.normalize(id))
 }
 
 function patternToCodeFilter(pattern: StringOrRegExp): PluginFilter {
   if (pattern instanceof RegExp) {
-    return (code: string) => {
-      const result = pattern.test(code)
-      pattern.lastIndex = 0
-      return result
-    }
+    return (code) => testRegExp(pattern, code)
   }
-  return (code: string) => code.includes(pattern)
+  return (code) => code.includes(pattern)
 }
 
 function createFilter(
-  exclude: PluginFilter[] | undefined,
-  include: PluginFilter[] | undefined,
+  filter: StringFilter | undefined,
+  patternToFilter: (pattern: StringOrRegExp) => PluginFilter,
 ): PluginFilter | undefined {
-  if (!exclude && !include) {
-    return
-  }
+  if (!filter) return
 
+  let include: StringOrRegExp[] | undefined
+  let exclude: StringOrRegExp[] | undefined
+  if (
+    typeof filter === 'string' ||
+    filter instanceof RegExp ||
+    Array.isArray(filter)
+  ) {
+    include = toArray(filter)
+  } else {
+    include = filter.include ? toArray(filter.include) : undefined
+    exclude = filter.exclude ? toArray(filter.exclude) : undefined
+  }
+  if (!include && !exclude) return
+
+  const includeFilters = include?.map(patternToFilter)
+  const excludeFilters = exclude?.map(patternToFilter)
   return (input) => {
-    if (exclude?.some((filter) => filter(input))) {
-      return false
-    }
-    if (include?.some((filter) => filter(input))) {
-      return true
-    }
-    return !include || include.length <= 0
+    if (excludeFilters?.some((filter) => filter(input))) return false
+    if (!includeFilters?.length) return true
+    return includeFilters.some((filter) => filter(input))
   }
-}
-
-function normalizeFilter(filter: StringFilter): NormalizedStringFilter {
-  if (typeof filter === 'string' || filter instanceof RegExp) {
-    return {
-      include: [filter],
-    }
-  }
-  if (Array.isArray(filter)) {
-    return {
-      include: filter,
-    }
-  }
-  return {
-    exclude: filter.exclude ? toArray(filter.exclude) : undefined,
-    include: filter.include ? toArray(filter.include) : undefined,
-  }
-}
-
-function createIdFilter(
-  filter: StringFilter | undefined,
-): PluginFilter | undefined {
-  if (!filter) return
-  const { exclude, include } = normalizeFilter(filter)
-  const excludeFilter = exclude?.map(patternToIdFilter)
-  const includeFilter = include?.map(patternToIdFilter)
-  return createFilter(excludeFilter, includeFilter)
-}
-
-function createCodeFilter(
-  filter: StringFilter | undefined,
-): PluginFilter | undefined {
-  if (!filter) return
-  const { exclude, include } = normalizeFilter(filter)
-  const excludeFilter = exclude?.map(patternToCodeFilter)
-  const includeFilter = include?.map(patternToCodeFilter)
-  return createFilter(excludeFilter, includeFilter)
 }
 
 export function createFilterForId(
   filter: StringFilter | undefined,
 ): PluginFilter | undefined {
-  const filterFunction = createIdFilter(filter)
-  return filterFunction ? (id) => !!filterFunction(id) : undefined
+  return createFilter(filter, patternToIdFilter)
 }
 
 export function createFilterForTransform(
@@ -126,20 +81,8 @@ export function createFilterForTransform(
   codeFilter: StringFilter | undefined,
 ): TransformHookFilter | undefined {
   if (!idFilter && !codeFilter) return
-  const idFilterFunction = createIdFilter(idFilter)
-  const codeFilterFunction = createCodeFilter(codeFilter)
-  return (id, code) => {
-    let fallback = true
-    if (idFilterFunction) {
-      fallback &&= idFilterFunction(id)
-    }
-    if (!fallback) {
-      return false
-    }
-
-    if (codeFilterFunction) {
-      fallback &&= codeFilterFunction(code)
-    }
-    return fallback
-  }
+  const idFilterFn = createFilter(idFilter, patternToIdFilter)
+  const codeFilterFn = createFilter(codeFilter, patternToCodeFilter)
+  return (id, code) =>
+    (!idFilterFn || idFilterFn(id)) && (!codeFilterFn || codeFilterFn(code))
 }

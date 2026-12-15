@@ -7,7 +7,7 @@ import type { PluginContext } from './plugin.ts'
 import type { UnloaderConfig } from './utils/config.ts'
 
 export function register(inlineConfig?: UnloaderConfig): () => void {
-  const registerHooks = module.registerHooks
+  const { registerHooks } = module
   if (!registerHooks) {
     throw new Error(
       `This version of Node.js (${process.version}) does not support module.registerHooks(). Please upgrade to Node v22.15 or v23.5 and above.`,

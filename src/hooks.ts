@@ -1,11 +1,20 @@
 import path from 'node:path'
 import remapping from '@jridgewell/remapping'
-import { createFilterForId, createFilterForTransform } from './plugin-filter.ts'
+import {
+  createFilterForId,
+  createFilterForTransform,
+  type PluginFilter,
+  type TransformHookFilter,
+} from './plugin-filter.ts'
 import {
   normalizePluginHook,
   type FalsyValue,
+  type FunctionPluginHooks,
+  type HookFilter,
   type LoadResult,
+  type Plugin,
   type PluginContext,
+  type ResolvedId,
   type ResolveMeta,
 } from './plugin.ts'
 import { loadConfig, type UnloaderConfig } from './utils/config.ts'
@@ -14,6 +23,7 @@ import { pathToUrl, urlToPath } from './utils/url.ts'
 import type {
   LoadFnOutput,
   LoadHookContext,
+  ModuleFormat,
   ModuleSource,
   ResolveFnOutput,
   ResolveHookContext,
@@ -46,16 +56,18 @@ export function createHooks(): {
   ) => LoadFnOutput
   deactivate: () => void
 } {
-  let config: UnloaderConfig | undefined
   let deactivated = false
   let pluginContext: PluginContext | undefined
+  let resolveIdHooks: PreparedHook<'resolveId', PluginFilter>[] = []
+  let loadHooks: PreparedHook<'load', PluginFilter>[] = []
+  let transformHooks: PreparedHook<'transform', TransformHookFilter>[] = []
 
   function init(
     context: PluginContext,
     inlineConfig?: UnloaderConfig,
   ): UnloaderConfig {
     pluginContext = context
-    config = inlineConfig || loadConfig()
+    let config = inlineConfig || loadConfig()
 
     for (const plugin of config.plugins || []) {
       const { handler } = normalizePluginHook(plugin, 'options')
@@ -64,12 +76,23 @@ export function createHooks(): {
       config = result || config
     }
 
-    for (const plugin of config.plugins || []) {
+    const plugins = config.plugins || []
+    for (const plugin of plugins) {
       const { handler } = normalizePluginHook(plugin, 'buildStart')
       const result = handler?.call(context)
       assertSync(result, plugin.name, 'buildStart')
       context.debug(`loaded plugin: %s`, plugin.name)
     }
+
+    resolveIdHooks = prepareHooks(plugins, 'resolveId', (filter) =>
+      createFilterForId(filter?.id),
+    )
+    loadHooks = prepareHooks(plugins, 'load', (filter) =>
+      createFilterForId(filter?.id),
+    )
+    transformHooks = prepareHooks(plugins, 'transform', (filter) =>
+      createFilterForTransform(filter?.id, filter?.code),
+    )
 
     return config
   }
@@ -79,68 +102,44 @@ export function createHooks(): {
     context: ResolveHookContext,
     nextResolve: NextResolve,
   ): ResolveFnOutput {
-    if (deactivated) return nextResolve(specifier, context)
+    if (deactivated || !pluginContext) return nextResolve(specifier, context)
+
+    pluginContext.debug(`resolving %s with context %o`, specifier, context)
 
     const isRequire =
       !Array.isArray(context.conditions) || context.conditions[0] === 'require'
+    const id = urlToPath(specifier)
+    const importer = urlToPath(context.parentURL)
+    const hookContext = {
+      ...pluginContext,
+      resolve: createResolve(nextResolve, isRequire, pluginContext.debug),
+    }
 
-    pluginContext?.debug(`resolving %s with context %o`, specifier, context)
+    for (const { name, handler, filter } of resolveIdHooks) {
+      if (filter && !filter(id)) continue
 
-    if (config?.plugins && pluginContext) {
-      for (const plugin of config.plugins) {
-        const resolveFn = createResolve(
-          nextResolve,
-          isRequire,
-          pluginContext.debug,
-        )
-        const { handler, filter } = normalizePluginHook(plugin, 'resolveId')
+      const result = handler.call(hookContext, id, importer, {
+        conditions: context.conditions,
+        attributes: context.importAttributes,
+      })
+      assertSync(result, name, 'resolveId')
+      if (!result) continue
 
-        const filterFn = createFilterForId(filter?.id)
-        const id = urlToPath(specifier)
-        if (filterFn && !filterFn(id)) {
-          continue
-        }
-
-        const result = handler?.call(
-          {
-            resolve: resolveFn,
-            ...pluginContext,
-          },
-          id,
-          urlToPath(context.parentURL),
-          {
-            conditions: context.conditions,
-            attributes: context.importAttributes,
-          },
-        )
-        assertSync(result, plugin.name, 'resolveId')
-
-        if (result) {
-          let output: ResolveFnOutput
-          if (typeof result === 'string') {
-            output = {
-              url: pathToUrl(isRequire, result),
-              importAttributes: context.importAttributes,
-              shortCircuit: true,
-            }
-          } else {
-            output = {
-              url: pathToUrl(isRequire, result.id),
-              format: result.format,
-              importAttributes: result.attributes || context.importAttributes,
-              shortCircuit: true,
-            }
-          }
-
-          pluginContext.debug(
-            `resolved %s to %s with format %s`,
-            specifier,
-            output.url,
-            output.format,
-          )
-          return output
-        }
+      const resolved: ResolvedId =
+        typeof result === 'string' ? { id: result } : result
+      const output: ResolveFnOutput = {
+        url: pathToUrl(isRequire, resolved.id),
+        format: resolved.format,
+        importAttributes: resolved.attributes || context.importAttributes,
+        shortCircuit: true,
       }
+      pluginContext.debug(
+        `resolved %s to %s with format %s`,
+        specifier,
+        output.url,
+        output.format,
+      )
+      return output
     }
 
     return nextResolve(specifier, context)
@@ -151,89 +150,59 @@ export function createHooks(): {
     context: LoadHookContext,
     nextLoad: NextLoad,
   ): LoadFnOutput {
-    if (deactivated || !config?.plugins) return nextLoad(url, context)
+    if (deactivated || !pluginContext) return nextLoad(url, context)
 
-    pluginContext?.debug(`load %s with context %o`, url, context)
+    pluginContext.debug(`load %s with context %o`, url, context)
 
-    let result: LoadFnOutput | undefined
-    const defaultFormat = context.format || 'module'
+    const id = urlToPath(url)
     const maps: any[] = []
+    let result: LoadFnOutput | undefined
 
-    // load hook
-    for (const plugin of config.plugins) {
-      const { handler, filter } = normalizePluginHook(plugin, 'load')
+    for (const { name, handler, filter } of loadHooks) {
+      if (filter && !filter(id)) continue
 
-      const filterFn = createFilterForId(filter?.id)
-      const id = urlToPath(url)
-      if (filterFn && !filterFn(id)) {
-        continue
-      }
-
-      const loadResult = handler?.call(pluginContext!, id, {
+      const loadResult = handler.call(pluginContext, id, {
         format: context.format,
         conditions: context.conditions,
         attributes: context.importAttributes,
       })
-      assertSync(loadResult, plugin.name, 'load')
+      assertSync(loadResult, name, 'load')
+      if (!loadResult) continue
 
-      if (loadResult) {
-        if (isModuleSource(loadResult)) {
-          result = {
-            source: loadResult,
-            format: defaultFormat as any,
-            shortCircuit: true,
-          }
-        } else {
-          if (loadResult.map) maps.unshift(loadResult.map)
-          result = {
-            source: loadResult.code,
-            format: (loadResult.format || defaultFormat) as any,
-            shortCircuit: true,
-          }
-        }
-        break
+      const { code, map, format } = toLoadResult(loadResult)
+      if (map) maps.unshift(map)
+      result = {
+        source: code,
+        format: (format || context.format || 'module') as ModuleFormat,
+        shortCircuit: true,
       }
+      break
     }
 
     result ||= nextLoad(url, context)
 
-    // transform hook
-    for (const plugin of config.plugins) {
-      const { handler, filter } = normalizePluginHook(plugin, 'transform')
-
-      const filterFn = createFilterForTransform(filter?.id, filter?.code)
+    for (const { name, handler, filter } of transformHooks) {
       const code: ModuleSource = result.source || ''
-      const id = urlToPath(url)
-      if (filterFn && (typeof code !== 'string' || !filterFn(id, code || ''))) {
-        continue
-      }
+      if (filter && (typeof code !== 'string' || !filter(id, code))) continue
 
-      const transformResult: ModuleSource | LoadResult | FalsyValue =
-        handler?.call(pluginContext!, code, id, {
-          format: result.format,
-          conditions: context.conditions,
-          attributes: context.importAttributes,
-        })
-      assertSync(transformResult, plugin.name, 'transform')
+      const transformResult = handler.call(pluginContext, code, id, {
+        format: result.format,
+        conditions: context.conditions,
+        attributes: context.importAttributes,
+      })
+      assertSync(transformResult, name, 'transform')
+      if (!transformResult) continue
 
-      if (transformResult) {
-        if (isModuleSource(transformResult)) {
-          result = { ...result, source: transformResult }
-        } else {
-          if (transformResult.map) maps.unshift(transformResult.map)
-          result = {
-            ...result,
-            source: transformResult.code,
-            format: transformResult.format || result.format,
-          }
-        }
-      }
+      const { code: source, map, format } = toLoadResult(transformResult)
+      if (map) maps.unshift(map)
+      result = { ...result, source, format: format || result.format }
     }
 
     if (maps.length && typeof result.source === 'string') {
-      const map = remapping(maps, () => null)
-      const code = attachSourceMap(map, result.source)
-      result.source = code
+      result.source = attachSourceMap(
+        remapping(maps, () => null),
+        result.source,
+      )
     }
 
     return result
@@ -244,6 +213,29 @@ export function createHooks(): {
   }
 
   return { init, resolve, load, deactivate }
+}
+
+type PreparedHook<K extends keyof FunctionPluginHooks, F> = {
+  name: string
+  handler: FunctionPluginHooks[K]
+  filter: F | undefined
+}
+
+function prepareHooks<K extends 'resolveId' | 'load' | 'transform', F>(
+  plugins: Plugin[],
+  key: K,
+  createFilter: (filter: HookFilter | undefined) => F | undefined,
+): PreparedHook<K, F>[] {
+  const hooks: PreparedHook<K, F>[] = []
+  for (const plugin of plugins) {
+    const { handler, filter } = normalizePluginHook(plugin, key) as {
+      handler?: FunctionPluginHooks[K]
+      filter?: HookFilter
+    }
+    if (!handler) continue
+    hooks.push({ name: plugin.name, handler, filter: createFilter(filter) })
+  }
+  return hooks
 }
 
 function createResolve(
@@ -280,10 +272,12 @@ function createResolve(
   }
 }
 
-function isModuleSource(v: unknown): v is ModuleSource {
-  return (
-    typeof v === 'string' || ArrayBuffer.isView(v) || v instanceof ArrayBuffer
-  )
+function toLoadResult(value: ModuleSource | LoadResult): LoadResult {
+  return typeof value === 'string' ||
+    ArrayBuffer.isView(value) ||
+    value instanceof ArrayBuffer
+    ? { code: value }
+    : value
 }
 
 function assertSync(value: unknown, plugin: string, hook: string): void {
