@@ -1,4 +1,4 @@
-// @ts-check
+/* eslint-disable e18e/prefer-static-regex */
 
 import assert from 'node:assert'
 import { readFileSync } from 'node:fs'
@@ -45,19 +45,19 @@ export function demoPlugin(): Plugin {
         if (id === resolvedVirtualMod) {
           return { code: 'export const count = 42' }
         }
-        if (id.endsWith('trace.js')) {
-          const code = readFileSync(id, 'utf8')
-          const s = new MagicString(code)
-          s.prepend('// header\n')
-          const map = s.generateMap({
-            file: id,
-            hires: 'boundary',
-            includeContent: true,
-          })
-          return {
-            code: s.toString(),
-            map,
-          }
+        if (!id.endsWith('trace.js')) return
+
+        const code = readFileSync(id, 'utf8')
+        const s = new MagicString(code)
+        s.prepend('// header\n')
+        const map = s.generateMap({
+          file: id,
+          hires: 'boundary',
+          includeContent: true,
+        })
+        return {
+          code: s.toString(),
+          map,
         }
       },
     },

@@ -56,10 +56,10 @@ const plugin: Plugin = {
   name: 'my-plugin',
   resolveId(source, importer, options) {
     const result = this.resolve(`${source}.js`, importer, options)
-    if (result) {
-      console.log(result)
-      return result
-    }
+    if (!result) return
+
+    console.log(result)
+    return result
   },
   load(id) {
     const contents = readFileSync(id, 'utf8')

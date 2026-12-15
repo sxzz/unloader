@@ -2,7 +2,6 @@
   "name": "unloader",
   "type": "module",
   "version": "0.10.1",
-  "packageManager": "pnpm@12.29.0",
   "description": "Node.js loader with a Rollup-like interface.",
   "author": "Kevin Deng <sxzz@sxzz.moe>",
   "license": "MIT",
@@ -28,7 +27,14 @@
     "access": "public"
   },
   "engines": {
-    "node": ">=22.18.0"
+    "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.29.0",
+      "onFail": "download"
+    }
   },
   "scripts": {
     "lint": "eslint --cache .",
@@ -36,7 +42,7 @@
     "build": "tsdown",
     "dev": "tsdown --watch",
     "test": "node --test",
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "tsrs --fast",
     "format": "prettier --cache --write .",
     "release": "bumpp",
     "prepublishOnly": "pnpm run build"
@@ -56,13 +62,13 @@
     "@sxzz/prettier-config": "^2.4.0",
     "@types/node": "^26.6.12",
     "@types/picomatch": "^4.0.3",
-    "@typescript/native-preview": "7.0.0-dev.20260707.2",
     "bumpp": "^12.3.0",
     "eslint": "^10.17.0",
     "magic-string": "^1.5.0",
     "prettier": "^3.10.3",
     "tsdown": "^0.23.10",
     "tsdown-preset-sxzz": "^0.7.1",
+    "tsrs": "^7.1.0-rc.4",
     "typescript": "^6.0.3"
   },
   "prettier": "@sxzz/prettier-config"
