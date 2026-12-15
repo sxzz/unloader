@@ -44,7 +44,7 @@
   "dependencies": {
     "@jridgewell/remapping": "^2.3.5",
     "obug": "^3.0.0",
-    "picomatch": "^4.0.5",
+    "picomatch": "^4.0.7",
     "unconfig-core": "^7.5.0"
   },
   "inlinedDependencies": {
@@ -52,17 +52,17 @@
   },
   "devDependencies": {
     "@antfu/utils": "^9.3.0",
-    "@sxzz/eslint-config": "^8.4.0",
-    "@sxzz/prettier-config": "^2.3.2",
-    "@types/node": "^26.1.2",
+    "@sxzz/eslint-config": "^8.9.2",
+    "@sxzz/prettier-config": "^2.4.0",
+    "@types/node": "^26.6.12",
     "@types/picomatch": "^4.0.3",
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
-    "bumpp": "^12.1.1",
-    "eslint": "^10.8.0",
-    "magic-string": "^1.1.0",
-    "prettier": "^3.9.6",
-    "tsdown": "^0.23.0",
-    "tsdown-preset-sxzz": "^0.7.0",
+    "bumpp": "^12.3.0",
+    "eslint": "^10.17.0",
+    "magic-string": "^1.5.0",
+    "prettier": "^3.10.3",
+    "tsdown": "^0.23.10",
+    "tsdown-preset-sxzz": "^0.7.1",
     "typescript": "^6.0.3"
   },
   "prettier": "@sxzz/prettier-config"

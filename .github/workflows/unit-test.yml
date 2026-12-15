@@ -10,4 +10,4 @@ jobs:
   unit-test:
     uses: sxzz/workflows/.github/workflows/unit-test.yml@main
     with:
-      node-versions: '22.18, 22, 24, 25'
+      node-versions: '22.18, 22, 24, 26, 27'
