@@ -188,6 +188,9 @@ importers:
       '@jridgewell/remapping':
         specifier: ^2.3.5
         version: 2.3.5
+      '@rolldown/pluginutils':
+        specifier: ^1.1.2
+        version: 1.1.2
       obug:
         specifier: ^3.0.0
         version: 3.0.0

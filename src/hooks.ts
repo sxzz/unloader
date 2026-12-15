@@ -1,16 +1,15 @@
 import path from 'node:path'
 import remapping from '@jridgewell/remapping'
 import {
-  createFilterForId,
-  createFilterForTransform,
+  normalizeObjectHook,
   type PluginFilter,
+  type ResolveIdFilter,
   type TransformHookFilter,
 } from './plugin-filter.ts'
 import {
   normalizePluginHook,
   type FalsyValue,
   type FunctionPluginHooks,
-  type HookFilter,
   type LoadResult,
   type Plugin,
   type PluginContext,
@@ -58,9 +57,9 @@ export function createHooks(): {
 } {
   let deactivated = false
   let pluginContext: PluginContext | undefined
-  let resolveIdHooks: PreparedHook<'resolveId', PluginFilter>[] = []
-  let loadHooks: PreparedHook<'load', PluginFilter>[] = []
-  let transformHooks: PreparedHook<'transform', TransformHookFilter>[] = []
+  let resolveIdHooks: PreparedHook<'resolveId'>[] = []
+  let loadHooks: PreparedHook<'load'>[] = []
+  let transformHooks: PreparedHook<'transform'>[] = []
 
   function init(
     context: PluginContext,
@@ -84,15 +83,9 @@ export function createHooks(): {
       context.debug(`loaded plugin: %s`, plugin.name)
     }
 
-    resolveIdHooks = prepareHooks(plugins, 'resolveId', (filter) =>
-      createFilterForId(filter?.id),
-    )
-    loadHooks = prepareHooks(plugins, 'load', (filter) =>
-      createFilterForId(filter?.id),
-    )
-    transformHooks = prepareHooks(plugins, 'transform', (filter) =>
-      createFilterForTransform(filter?.id, filter?.code),
-    )
+    resolveIdHooks = prepareHooks(plugins, 'resolveId')
+    loadHooks = prepareHooks(plugins, 'load')
+    transformHooks = prepareHooks(plugins, 'transform')
 
     return config
   }
@@ -116,7 +109,7 @@ export function createHooks(): {
     }
 
     for (const { name, handler, filter } of resolveIdHooks) {
-      if (filter && !filter(id)) continue
+      if (filter && !filter(id, importer)) continue
 
       const result = handler.call(hookContext, id, importer, {
         conditions: context.conditions,
@@ -215,25 +208,34 @@ export function createHooks(): {
   return { init, resolve, load, deactivate }
 }
 
-type PreparedHook<K extends keyof FunctionPluginHooks, F> = {
-  name: string
-  handler: FunctionPluginHooks[K]
-  filter: F | undefined
+interface HookFilterFunctions {
+  resolveId: ResolveIdFilter
+  load: PluginFilter
+  transform: TransformHookFilter
 }
 
-function prepareHooks<K extends 'resolveId' | 'load' | 'transform', F>(
+type PreparedHook<K extends keyof HookFilterFunctions> = {
+  name: string
+  handler: FunctionPluginHooks[K]
+  filter: HookFilterFunctions[K] | undefined
+}
+
+function prepareHooks<K extends keyof HookFilterFunctions>(
   plugins: Plugin[],
   key: K,
-  createFilter: (filter: HookFilter | undefined) => F | undefined,
-): PreparedHook<K, F>[] {
-  const hooks: PreparedHook<K, F>[] = []
+): PreparedHook<K>[] {
+  const hooks: PreparedHook<K>[] = []
   for (const plugin of plugins) {
-    const { handler, filter } = normalizePluginHook(plugin, key) as {
-      handler?: FunctionPluginHooks[K]
-      filter?: HookFilter
-    }
+    const hook = plugin[key]
+    if (!hook) continue
+    const { handler, filter } = normalizeObjectHook(key as any, hook as any)
     if (!handler) continue
-    hooks.push({ name: plugin.name, handler, filter: createFilter(filter) })
+    hooks.push({
+      name: plugin.name,
+      handler,
+      // like unplugin, only object hooks with a `filter` are filtered
+      filter: typeof hook === 'object' && hook.filter ? filter : undefined,
+    })
   }
   return hooks
 }

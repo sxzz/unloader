@@ -1,5 +1,6 @@
 import type { StringFilter } from './plugin-filter.ts'
 import type { UnloaderConfig } from './utils/config.ts'
+import type { TopLevelFilterExpression } from '@rolldown/pluginutils'
 import type { ImportAttributes, ModuleFormat, ModuleSource } from 'node:module'
 
 export type FalsyValue = null | undefined | false | void
@@ -59,13 +60,23 @@ export interface HookFilter {
   code?: StringFilter | undefined
 }
 
+/**
+ * Composable filter expressions built with `@rolldown/pluginutils`, e.g.
+ * `[include(id(/\.ts$/)), exclude(code('no-transform'))]`.
+ */
+export type ComposableFilter = TopLevelFilterExpression[]
+
 export type HookFilterExtension<K extends keyof FunctionPluginHooks> =
   K extends 'transform'
-    ? { filter?: HookFilter | undefined }
+    ? { filter?: HookFilter | ComposableFilter | undefined }
     : K extends 'load'
-      ? { filter?: Pick<HookFilter, 'id'> | undefined }
+      ? { filter?: Pick<HookFilter, 'id'> | ComposableFilter | undefined }
       : K extends 'resolveId'
-        ? { filter?: { id?: StringFilter<RegExp> | undefined } } | undefined
+        ? | {
+              filter?:
+                { id?: StringFilter<RegExp> | undefined } | ComposableFilter
+            }
+          | undefined
         : {}
 
 export interface FunctionPluginHooks {

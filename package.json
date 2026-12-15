@@ -17,6 +17,7 @@
   "sideEffects": false,
   "exports": {
     ".": "./dist/index.mjs",
+    "./filter": "./dist/filter.mjs",
     "./register": "./dist/register.mjs",
     "./package.json": "./package.json"
   },
@@ -49,6 +50,7 @@
   },
   "dependencies": {
     "@jridgewell/remapping": "^2.3.5",
+    "@rolldown/pluginutils": "^1.1.2",
     "obug": "^3.0.0",
     "picomatch": "^4.0.7",
     "unconfig-core": "^7.5.0"

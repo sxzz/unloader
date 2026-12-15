@@ -3,6 +3,7 @@ import { Buffer } from 'node:buffer'
 import path from 'node:path'
 import { describe, it } from 'node:test'
 import { pathToFileURL } from 'node:url'
+import { code, exclude, id, importerId, include } from '@rolldown/pluginutils'
 import MagicString from 'magic-string'
 import { createHooks } from '../src/hooks.ts'
 import type { Plugin, PluginContext } from '../src/plugin.ts'
@@ -238,6 +239,25 @@ describe('resolve', () => {
     assert.equal(resolved, null)
   })
 
+  it('supports composable filters with importerId', () => {
+    const { resolve } = setup([
+      {
+        name: 'p',
+        resolveId: {
+          filter: [exclude(id(/^x/)), include(importerId(/\/project\//))],
+          handler: () => 'node:fs',
+        },
+      },
+    ])
+    assert.equal(resolve('a', esmContext, nextResolve).url, 'node:fs')
+    assert.equal(resolve('xa', esmContext, nextResolve).url, 'next:xa')
+    const otherImporter = {
+      ...esmContext,
+      parentURL: pathToFileURL(path.resolve('/other/main.js')).href,
+    }
+    assert.equal(resolve('a', otherImporter, nextResolve).url, 'next:a')
+  })
+
   it('throws on async hook', () => {
     const { resolve } = setup([{ name: 'async', resolveId: asyncHook }])
     assert.throws(
@@ -326,6 +346,36 @@ describe('load', () => {
       },
     ])
     assert.equal(load(url, loadContext, nextLoad).source, 'code')
+  })
+
+  it('supports composable filters in load and transform', () => {
+    const { load } = setup([
+      {
+        name: 'p',
+        load: { filter: [include(id(/\.ts$/))], handler: () => 'unused' },
+        transform: {
+          filter: [include(code('next:'))],
+          handler: (source) => `${source}!`,
+        },
+      },
+    ])
+    assert.equal(
+      load(url, loadContext, nextLoad).source,
+      `${nextLoad(url).source}!`,
+    )
+  })
+
+  it('throws on invalid composable filters at init', () => {
+    assert.throws(
+      () =>
+        setup([
+          {
+            name: 'p',
+            load: { filter: [include(importerId(/x/))], handler: () => {} },
+          },
+        ]),
+      /`importerId` filter can only be used with the `resolveId` hook/,
+    )
   })
 
   it('skips filtered transform hooks for non-string sources', () => {

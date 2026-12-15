@@ -44,6 +44,51 @@ node --import unloader/register ...
 | `load`      | Load the module.                  |
 | `transform` | Transform the module.             |
 
+### Hook Filters
+
+`resolveId`, `load` and `transform` accept a [hook filter](https://rolldown.rs/apis/plugin-api/hook-filters),
+with the same semantics as Rolldown and unplugin.
+
+```ts
+const plugin: Plugin = {
+  name: 'my-plugin',
+  transform: {
+    filter: {
+      id: { include: /\.ts$/, exclude: /\.d\.ts$/ },
+      code: 'import.meta',
+    },
+    handler(code, id) {
+      // ...
+    },
+  },
+}
+```
+
+For more complex conditions, pass an array of
+[composable filter expressions](https://rolldown.rs/apis/plugin-api/hook-filters#composable-filters).
+The builders from `@rolldown/pluginutils` are re-exported from `unloader/filter`.
+
+```ts
+import { and, code, exclude, id, include, query } from 'unloader/filter'
+
+const plugin: Plugin = {
+  name: 'my-plugin',
+  transform: {
+    filter: [
+      exclude(query('raw', true)),
+      include(and(id(/\.vue$/, { cleanUrl: true }), code('defineProps'))),
+    ],
+    handler(code) {
+      // ...
+    },
+  },
+}
+```
+
+- A string passed to `id()` or `importerId()` is a glob, like in object filters. `resolveId` only accepts a `RegExp` for `id()`.
+- `importerId()` can only be used in `resolveId`.
+- `moduleType()` is not supported and throws an error.
+
 ### ESM and CJS
 
 unloader supports both ESM and CJS. All hooks are synchronous.
