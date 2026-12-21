@@ -60,7 +60,7 @@
   },
   "devDependencies": {
     "@antfu/utils": "^9.3.0",
-    "@sxzz/eslint-config": "^8.9.2",
+    "@sxzz/eslint-config": "^9.0.0",
     "@sxzz/prettier-config": "^2.4.0",
     "@types/node": "^26.6.12",
     "@types/picomatch": "^4.0.3",
